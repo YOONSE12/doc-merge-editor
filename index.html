@@ -1,0 +1,847 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>문서 통합 편집기</title>
+<style>
+:root {
+  --bg: #f3f4f6; --panel: #ffffff; --line: #e2e5ea; --text: #1d2330; --muted: #6b7384;
+  --accent: #2f6fed; --accent-soft: #e8f0fe; --danger: #d6453d; --paper: #ffffff; --paper-text: #1d2330;
+  --shadow: 0 1px 3px rgba(20,30,50,.08), 0 8px 24px rgba(20,30,50,.06);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #16181d; --panel: #1f2229; --line: #2f333d; --text: #e6e8ee; --muted: #969db0;
+    --accent: #6c9bff; --accent-soft: #263451; --danger: #ff7a70; --paper: #262a33; --paper-text: #e6e8ee;
+    --shadow: 0 1px 3px rgba(0,0,0,.4), 0 8px 24px rgba(0,0,0,.3);
+  }
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard", "Malgun Gothic", "Noto Sans KR", sans-serif;
+  color: var(--text); background: var(--bg); font-size: 14px;
+  display: grid; grid-template-rows: auto 1fr auto; grid-template-columns: 280px 1fr; overflow: hidden;
+}
+button, select, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
+
+/* 상단 바 */
+header {
+  grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; padding: 10px 16px;
+  background: var(--panel); border-bottom: 1px solid var(--line);
+}
+header h1 { font-size: 16px; margin: 0 auto 0 0; font-weight: 700; letter-spacing: -.01em; }
+.btn {
+  border: 1px solid var(--line); background: var(--panel); border-radius: 8px; padding: 7px 12px;
+  font-weight: 500; white-space: nowrap;
+}
+.btn:hover { border-color: var(--accent); color: var(--accent); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.btn.primary:hover { filter: brightness(1.08); color: #fff; }
+.btn:disabled { opacity: .45; cursor: not-allowed; }
+.menu-wrap { position: relative; }
+.menu {
+  position: absolute; right: 0; top: calc(100% + 6px); min-width: 210px; z-index: 30; padding: 6px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow);
+}
+.menu[hidden] { display: none; }
+.menu button { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 8px 10px; border-radius: 6px; }
+.menu button:hover { background: var(--accent-soft); color: var(--accent); }
+.menu small { color: var(--muted); margin-left: 6px; }
+
+/* 사이드바 */
+aside { background: var(--panel); border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
+.side-head { padding: 12px 14px 8px; display: flex; align-items: center; justify-content: space-between; color: var(--muted); font-size: 12px; font-weight: 600; }
+.side-head button { border: 0; background: none; color: var(--accent); font-size: 12px; padding: 2px 4px; }
+#docList { list-style: none; margin: 0; padding: 0 8px; overflow-y: auto; flex: 1; }
+#docList li {
+  display: flex; align-items: center; gap: 8px; padding: 8px; border-radius: 8px; cursor: pointer;
+  border: 1px solid transparent; margin-bottom: 2px;
+}
+#docList li:hover { background: var(--bg); }
+#docList li.active { background: var(--accent-soft); border-color: var(--accent); }
+#docList li.drop-before { box-shadow: 0 -2px 0 var(--accent); }
+#docList li.drop-after { box-shadow: 0 2px 0 var(--accent); }
+#docList .grip { color: var(--muted); cursor: grab; user-select: none; font-size: 12px; }
+#docList .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#docList .meta { color: var(--muted); font-size: 11px; }
+#docList .del { border: 0; background: none; color: var(--muted); padding: 0 4px; font-size: 16px; line-height: 1; visibility: hidden; }
+#docList li:hover .del { visibility: visible; }
+#docList .del:hover { color: var(--danger); }
+.side-foot { padding: 12px; border-top: 1px solid var(--line); display: grid; gap: 8px; }
+.side-foot .hint { color: var(--muted); font-size: 12px; line-height: 1.5; margin: 0; }
+
+/* 편집 영역 */
+main { display: flex; flex-direction: column; min-width: 0; min-height: 0; position: relative; }
+#toolbar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 8px 12px;
+  background: var(--panel); border-bottom: 1px solid var(--line);
+}
+#toolbar button, #toolbar select {
+  height: 30px; min-width: 30px; padding: 0 8px; border: 1px solid transparent; border-radius: 6px; background: none;
+}
+#toolbar select { border-color: var(--line); background: var(--panel); }
+#toolbar button:hover { background: var(--bg); border-color: var(--line); }
+#toolbar .sep { width: 1px; height: 20px; background: var(--line); margin: 0 4px; }
+#toolbar label.color { display: inline-flex; align-items: center; gap: 4px; height: 30px; padding: 0 6px; border-radius: 6px; cursor: pointer; }
+#toolbar label.color:hover { background: var(--bg); }
+#toolbar input[type=color] { width: 20px; height: 20px; padding: 0; border: 1px solid var(--line); border-radius: 4px; background: none; cursor: pointer; }
+#scroller { flex: 1; overflow-y: auto; padding: 24px 16px 60px; }
+#docTitle {
+  display: block; width: min(820px, 100%); margin: 0 auto 12px; padding: 6px 4px; font-size: 20px; font-weight: 700;
+  background: transparent; border: 0; border-bottom: 1px dashed transparent; outline: none;
+}
+#docTitle:hover, #docTitle:focus { border-bottom-color: var(--line); }
+#editor {
+  width: min(820px, 100%); min-height: 1000px; margin: 0 auto; padding: 64px 72px; outline: none;
+  background: var(--paper); color: var(--paper-text); box-shadow: var(--shadow); border-radius: 4px;
+  font-size: 16px; line-height: 1.75; word-break: keep-all; overflow-wrap: anywhere;
+}
+#editor:empty::before { content: "여기에 내용을 입력하세요…"; color: var(--muted); }
+#editor h1 { font-size: 1.9em; line-height: 1.3; margin: .8em 0 .4em; }
+#editor h2 { font-size: 1.5em; line-height: 1.35; margin: .8em 0 .4em; }
+#editor h3 { font-size: 1.2em; margin: .8em 0 .4em; }
+#editor p { margin: 0 0 .8em; }
+#editor img { max-width: 100%; height: auto; }
+#editor table { border-collapse: collapse; width: 100%; margin: 1em 0; }
+#editor td, #editor th { border: 1px solid #b8bec9; padding: 6px 10px; vertical-align: top; min-width: 40px; }
+#editor th { background: rgba(127,127,127,.12); }
+#editor blockquote { margin: 1em 0; padding: .2em 1em; border-left: 3px solid var(--line); color: var(--muted); }
+#editor pre { background: rgba(127,127,127,.12); padding: 12px; border-radius: 6px; overflow-x: auto; white-space: pre-wrap; }
+#editor a { color: var(--accent); }
+#editor hr { border: 0; border-top: 1px solid #b8bec9; margin: 1.6em 0; }
+#editor hr.page-break { border-top: 2px dashed var(--accent); position: relative; margin: 2.2em 0; overflow: visible; }
+#editor hr.page-break::after {
+  content: "페이지 나누기"; position: absolute; left: 50%; top: -11px; transform: translateX(-50%);
+  background: var(--paper); color: var(--accent); font-size: 11px; padding: 0 8px;
+}
+
+/* 빈 화면 */
+#empty { position: absolute; inset: 0; display: grid; place-items: center; background: var(--bg); padding: 24px; }
+#empty[hidden] { display: none; }
+.dropzone {
+  width: min(560px, 100%); border: 2px dashed var(--line); border-radius: 16px; padding: 48px 32px; text-align: center; background: var(--panel);
+}
+.dropzone h2 { margin: 0 0 8px; font-size: 20px; }
+.dropzone p { margin: 0 0 20px; color: var(--muted); line-height: 1.6; }
+.dropzone .row { display: flex; gap: 8px; justify-content: center; }
+body.dragging .dropzone, body.dragging #editor { outline: 3px solid var(--accent); outline-offset: 4px; }
+
+/* 찾기/바꾸기 */
+#findBar {
+  position: absolute; right: 24px; top: 56px; z-index: 20; display: grid; grid-template-columns: 1fr auto; gap: 6px; padding: 10px; width: 330px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow);
+}
+#findBar[hidden] { display: none; }
+#findBar input[type=text] { padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); min-width: 0; }
+#findBar .acts { display: flex; gap: 4px; }
+#findBar .btn { padding: 5px 8px; font-size: 12px; }
+#findBar .opts { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: center; color: var(--muted); font-size: 12px; }
+
+/* 하단 상태바 */
+footer {
+  grid-column: 1 / -1; display: flex; gap: 16px; padding: 6px 16px; font-size: 12px; color: var(--muted);
+  background: var(--panel); border-top: 1px solid var(--line);
+}
+footer .right { margin-left: auto; }
+
+/* 대화상자 */
+dialog { border: 1px solid var(--line); border-radius: 14px; padding: 0; background: var(--panel); color: var(--text); width: min(440px, 92vw); box-shadow: var(--shadow); }
+dialog::backdrop { background: rgba(10,15,25,.45); }
+dialog form { padding: 22px; display: grid; gap: 14px; }
+dialog h3 { margin: 0; font-size: 17px; }
+dialog fieldset { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; display: grid; gap: 6px; margin: 0; }
+dialog legend { color: var(--muted); font-size: 12px; padding: 0 4px; }
+dialog label { display: flex; align-items: center; gap: 8px; }
+dialog .row { display: flex; justify-content: flex-end; gap: 8px; }
+dialog ol { margin: 0; padding-left: 22px; color: var(--muted); max-height: 140px; overflow: auto; line-height: 1.7; }
+
+#toast {
+  position: fixed; left: 50%; bottom: 48px; transform: translateX(-50%); z-index: 50; padding: 10px 16px; border-radius: 10px;
+  background: #1d2330; color: #fff; box-shadow: var(--shadow); opacity: 0; pointer-events: none; transition: opacity .2s; max-width: 80vw;
+}
+#toast.show { opacity: 1; }
+
+@media (max-width: 760px) {
+  body { grid-template-columns: 1fr; grid-template-rows: auto 180px 1fr auto; }
+  aside { border-right: 0; border-bottom: 1px solid var(--line); }
+  #editor { padding: 32px 22px; }
+  header h1 { font-size: 14px; }
+}
+@media print {
+  body { display: block; overflow: visible; background: #fff; }
+  header, aside, footer, #toolbar, #docTitle, #findBar, #empty, #toast { display: none !important; }
+  main, #scroller { display: block; overflow: visible; padding: 0; }
+  #editor { box-shadow: none; width: 100%; min-height: 0; padding: 0; background: #fff; color: #000; }
+  #editor hr.page-break { border: 0; margin: 0; break-after: page; page-break-after: always; }
+  #editor hr.page-break::after { content: none; }
+}
+</style>
+</head>
+<body>
+
+<header>
+  <h1>문서 통합 편집기</h1>
+  <button class="btn" id="btnNew">새 문서</button>
+  <button class="btn" id="btnImport">파일 불러오기</button>
+  <button class="btn primary" id="btnMerge">문서 통합</button>
+  <div class="menu-wrap">
+    <button class="btn" id="btnExport">내보내기 ▾</button>
+    <div class="menu" id="exportMenu" hidden>
+      <button data-export="doc">Word 문서 <small>.doc</small></button>
+      <button data-export="pdf">PDF / 인쇄 <small>인쇄 창</small></button>
+      <button data-export="html">웹 문서 <small>.html</small></button>
+      <button data-export="md">마크다운 <small>.md</small></button>
+      <button data-export="txt">텍스트 <small>.txt</small></button>
+    </div>
+  </div>
+  <input type="file" id="fileInput" multiple hidden accept=".txt,.md,.markdown,.html,.htm,.docx,.pdf,.hwpx,.csv,.json">
+  <input type="file" id="imgInput" hidden accept="image/*">
+</header>
+
+<aside>
+  <div class="side-head"><span id="listTitle">문서 목록</span><button id="btnToggleAll">전체 선택</button></div>
+  <ul id="docList"></ul>
+  <div class="side-foot">
+    <p class="hint">체크한 문서가 위에서 아래 순서로 통합됩니다. 끌어서 순서를 바꿀 수 있어요.</p>
+  </div>
+</aside>
+
+<main>
+  <div id="toolbar">
+    <button data-cmd="undo" title="실행 취소 (⌘Z)">↶</button>
+    <button data-cmd="redo" title="다시 실행 (⇧⌘Z)">↷</button>
+    <span class="sep"></span>
+    <select id="selBlock" title="문단 종류">
+      <option value="p">본문</option><option value="h1">제목 1</option><option value="h2">제목 2</option>
+      <option value="h3">제목 3</option><option value="blockquote">인용</option><option value="pre">코드</option>
+    </select>
+    <select id="selSize" title="글자 크기">
+      <option value="">크기</option><option value="1">10</option><option value="2">13</option><option value="3">16</option>
+      <option value="4">18</option><option value="5">24</option><option value="6">32</option>
+    </select>
+    <span class="sep"></span>
+    <button data-cmd="bold" title="굵게 (⌘B)"><b>가</b></button>
+    <button data-cmd="italic" title="기울임 (⌘I)"><i>가</i></button>
+    <button data-cmd="underline" title="밑줄 (⌘U)"><u>가</u></button>
+    <button data-cmd="strikeThrough" title="취소선"><s>가</s></button>
+    <label class="color" title="글자 색">글자색<input type="color" id="colText" value="#d6453d"></label>
+    <label class="color" title="형광펜">형광펜<input type="color" id="colBack" value="#fff3a3"></label>
+    <span class="sep"></span>
+    <button data-cmd="justifyLeft" title="왼쪽 정렬">왼쪽</button>
+    <button data-cmd="justifyCenter" title="가운데 정렬">가운데</button>
+    <button data-cmd="justifyRight" title="오른쪽 정렬">오른쪽</button>
+    <span class="sep"></span>
+    <button data-cmd="insertUnorderedList" title="글머리 기호">• 목록</button>
+    <button data-cmd="insertOrderedList" title="번호 목록">1. 목록</button>
+    <button data-cmd="outdent" title="내어쓰기">⇤</button>
+    <button data-cmd="indent" title="들여쓰기">⇥</button>
+    <span class="sep"></span>
+    <button id="btnLink" title="링크 삽입">링크</button>
+    <button id="btnImage" title="이미지 삽입">이미지</button>
+    <button id="btnTable" title="표 삽입">표</button>
+    <button id="btnHr" title="구분선 삽입">구분선</button>
+    <button id="btnBreak" title="페이지 나누기 삽입">쪽 나눔</button>
+    <span class="sep"></span>
+    <button data-cmd="removeFormat" title="서식 지우기">서식 지우기</button>
+    <button id="btnFind" title="찾기 / 바꾸기 (⌘F)">찾기·바꾸기</button>
+  </div>
+
+  <div id="scroller">
+    <input id="docTitle" type="text" placeholder="문서 제목" spellcheck="false">
+    <div id="editor" contenteditable="true" spellcheck="false"></div>
+  </div>
+
+  <div id="findBar" hidden>
+    <input type="text" id="findInput" placeholder="찾을 내용">
+    <div class="acts"><button class="btn" id="findNext">다음</button><button class="btn" id="findClose">닫기</button></div>
+    <input type="text" id="replInput" placeholder="바꿀 내용">
+    <div class="acts"><button class="btn" id="replOne">바꾸기</button><button class="btn" id="replAll">모두</button></div>
+    <div class="opts"><label><input type="checkbox" id="findCase"> 대소문자 구분</label><span id="findInfo"></span></div>
+  </div>
+
+  <div id="empty">
+    <div class="dropzone">
+      <h2>문서를 여기에 끌어다 놓으세요</h2>
+      <p>Word(.docx), PDF, 한글(.hwpx), 텍스트, 마크다운, HTML 파일을 여러 개 불러와<br>하나로 통합하고 편집한 뒤 원하는 형식으로 내보낼 수 있습니다.</p>
+      <div class="row">
+        <button class="btn primary" id="emptyImport">파일 불러오기</button>
+        <button class="btn" id="emptyNew">빈 문서로 시작</button>
+      </div>
+    </div>
+  </div>
+</main>
+
+<footer>
+  <span id="statChars">글자 0</span>
+  <span id="statNoSpace">공백 제외 0</span>
+  <span id="statWords">단어 0</span>
+  <span class="right" id="statSave">브라우저에 자동 저장됩니다</span>
+</footer>
+
+<dialog id="mergeDlg">
+  <form method="dialog">
+    <h3>문서 통합</h3>
+    <ol id="mergeOrder"></ol>
+    <fieldset>
+      <legend>문서 사이 구분</legend>
+      <label><input type="radio" name="sep" value="none"> 구분 없이 이어 붙이기</label>
+      <label><input type="radio" name="sep" value="hr" checked> 구분선 넣기</label>
+      <label><input type="radio" name="sep" value="page"> 페이지 나누기</label>
+    </fieldset>
+    <label><input type="checkbox" id="mergeTitles"> 각 문서 앞에 파일 이름을 제목으로 넣기</label>
+    <label><input type="checkbox" id="mergeRemove"> 통합 후 원본 문서를 목록에서 제거</label>
+    <div class="row">
+      <button class="btn" value="cancel">취소</button>
+      <button class="btn primary" value="ok">통합하기</button>
+    </div>
+  </form>
+</dialog>
+
+<div id="toast" role="status"></div>
+
+<script>
+'use strict';
+const $ = s => document.querySelector(s);
+const editor = $('#editor'), docList = $('#docList'), docTitle = $('#docTitle');
+const CDN = {
+  mammoth: 'https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js',
+  pdfjs: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js',
+  pdfWorker: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js',
+  jszip: 'https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js',
+  marked: 'https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js',
+  turndown: 'https://cdn.jsdelivr.net/npm/turndown@7.2.0/dist/turndown.js',
+};
+
+let state = { docs: [], activeId: null };
+const activeDoc = () => state.docs.find(d => d.id === state.activeId) || null;
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+/* ---------- 알림 ---------- */
+let toastTimer;
+function toast(msg, ms = 2600) {
+  const t = $('#toast');
+  t.textContent = msg; t.classList.add('show');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), ms);
+}
+
+/* ---------- 저장 (IndexedDB) ---------- */
+const DB = (() => {
+  let p;
+  const open = () => p || (p = new Promise((res, rej) => {
+    const r = indexedDB.open('doc-merge-editor', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('kv');
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  }));
+  return {
+    async get(k) {
+      const db = await open();
+      return new Promise((res, rej) => { const r = db.transaction('kv').objectStore('kv').get(k); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+    },
+    async set(k, v) {
+      const db = await open();
+      return new Promise((res, rej) => { const t = db.transaction('kv', 'readwrite'); t.objectStore('kv').put(v, k); t.oncomplete = () => res(); t.onerror = () => rej(t.error); });
+    },
+  };
+})();
+let saveTimer;
+function persist() {
+  $('#statSave').textContent = '저장 중…';
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(async () => {
+    try { await DB.set('state', state); $('#statSave').textContent = '저장됨 · ' + new Date().toLocaleTimeString('ko-KR'); }
+    catch (e) { $('#statSave').textContent = '자동 저장 실패 (내보내기로 백업하세요)'; }
+  }, 400);
+}
+
+/* ---------- 불러온 HTML 정리 ---------- */
+function sanitize(html) {
+  const d = new DOMParser().parseFromString(String(html), 'text/html');
+  d.querySelectorAll('script,style,iframe,frame,object,embed,link,meta,base,form,input,button,textarea,select,noscript,title').forEach(e => e.remove());
+  d.querySelectorAll('*').forEach(el => {
+    for (const a of [...el.attributes]) {
+      const n = a.name.toLowerCase();
+      if (n.startsWith('on') || n === 'srcdoc' || n === 'contenteditable') el.removeAttribute(a.name);
+      else if (/^(href|src|xlink:href|action|formaction)$/.test(n) && /^\s*(javascript|vbscript|data:text\/html)/i.test(a.value)) el.removeAttribute(a.name);
+    }
+  });
+  return d.body.innerHTML;
+}
+function textToHtml(text) {
+  return text.replace(/\r\n?/g, '\n').split(/\n{2,}/).map(p => p.trim() ? '<p>' + esc(p).replace(/\n/g, '<br>') + '</p>' : '').join('');
+}
+function decodeText(buf) {
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(buf); }
+  catch { return new TextDecoder('euc-kr').decode(buf); }  // 예전 한글 Windows 파일(CP949)
+}
+
+/* ---------- 외부 라이브러리 (필요할 때만 로드) ---------- */
+const loaded = {};
+function loadScript(url) {
+  return loaded[url] || (loaded[url] = new Promise((res, rej) => {
+    const s = document.createElement('script');
+    s.src = url; s.onload = res;
+    s.onerror = () => { delete loaded[url]; rej(new Error('변환 도구를 불러오지 못했습니다. 인터넷 연결을 확인하세요.')); };
+    document.head.appendChild(s);
+  }));
+}
+
+/* ---------- 파일 형식별 변환 ---------- */
+async function convertFile(file) {
+  const ext = (file.name.match(/\.([^.]+)$/) || [])[1]?.toLowerCase() || '';
+  const buf = await file.arrayBuffer();
+  switch (ext) {
+    case 'docx': {
+      await loadScript(CDN.mammoth);
+      const r = await window.mammoth.convertToHtml({ arrayBuffer: buf });
+      return sanitize(r.value);
+    }
+    case 'pdf': return pdfToHtml(buf);
+    case 'hwpx': return hwpxToHtml(buf);
+    case 'md': case 'markdown': {
+      await loadScript(CDN.marked);
+      return sanitize(window.marked.parse(decodeText(buf)));
+    }
+    case 'html': case 'htm': return sanitize(decodeText(buf));
+    case 'hwp': throw new Error('.hwp는 지원하지 않습니다. 한글에서 .hwpx 또는 .docx로 저장한 뒤 불러오세요.');
+    case 'doc': throw new Error('옛 .doc 형식은 지원하지 않습니다. .docx로 저장한 뒤 불러오세요.');
+    default: {
+      if (file.type && !file.type.startsWith('text/') && !/json|xml|csv/.test(file.type)) throw new Error('지원하지 않는 형식입니다.');
+      return textToHtml(decodeText(buf));
+    }
+  }
+}
+
+async function pdfToHtml(buf) {
+  await loadScript(CDN.pdfjs);
+  const lib = window.pdfjsLib;
+  lib.GlobalWorkerOptions.workerSrc = CDN.pdfWorker;
+  const pdf = await lib.getDocument({ data: buf }).promise;
+  let html = '';
+  for (let n = 1; n <= pdf.numPages; n++) {
+    const page = await pdf.getPage(n);
+    const { items } = await page.getTextContent();
+    // 같은 높이(y)의 조각을 한 줄로 묶고, 줄 간격이 넓으면 문단을 나눈다
+    const lines = [];
+    for (const it of items) {
+      if (!it.str) continue;
+      const y = it.transform[5], h = it.height || Math.abs(it.transform[3]) || 10;
+      const last = lines[lines.length - 1];
+      if (last && Math.abs(last.y - y) < h * 0.5) last.text += it.str;
+      else lines.push({ y, h, text: it.str });
+    }
+    const paras = [];
+    let prev = null;
+    for (const ln of lines) {
+      if (!ln.text.trim()) continue;
+      if (prev && prev.y - ln.y > 0 && prev.y - ln.y < Math.max(prev.h, ln.h) * 1.7) {
+        paras[paras.length - 1] += ' ' + ln.text.trim();
+      } else paras.push(ln.text.trim());
+      prev = ln;
+    }
+    html += paras.map(p => '<p>' + esc(p) + '</p>').join('');
+    if (n < pdf.numPages) html += '<hr class="page-break">';
+  }
+  if (!html.replace(/<hr[^>]*>/g, '').trim()) throw new Error('추출할 글자가 없습니다. 스캔(이미지) PDF로 보입니다.');
+  return html;
+}
+
+async function hwpxToHtml(buf) {
+  await loadScript(CDN.jszip);
+  const zip = await window.JSZip.loadAsync(buf);
+  const names = Object.keys(zip.files).filter(n => /^Contents\/section\d+\.xml$/i.test(n))
+    .sort((a, b) => parseInt(a.match(/\d+/)[0]) - parseInt(b.match(/\d+/)[0]));
+  if (!names.length) throw new Error('한글 문서 본문을 찾지 못했습니다.');
+  let html = '';
+  for (const name of names) {
+    const xml = new DOMParser().parseFromString(await zip.file(name).async('string'), 'application/xml');
+    const paras = [...xml.getElementsByTagName('*')].filter(e => e.localName === 'p');
+    for (const p of paras) {
+      let text = '';
+      for (const t of p.getElementsByTagName('*')) {
+        if (t.localName !== 't') continue;
+        let a = t.parentNode;
+        while (a && a.localName !== 'p') a = a.parentNode;
+        if (a === p) text += t.textContent;   // 표 안쪽 문단은 그 문단 차례에 따로 처리
+      }
+      if (text.trim()) html += '<p>' + esc(text) + '</p>';
+    }
+  }
+  return html;
+}
+
+/* ---------- 문서 관리 ---------- */
+function addDoc(name, html, activate = true) {
+  const doc = { id: uid(), name, html, checked: true };
+  state.docs.push(doc);
+  if (activate) state.activeId = doc.id;
+  return doc;
+}
+async function importFiles(files) {
+  files = [...files];
+  if (!files.length) return;
+  toast(`${files.length}개 파일 변환 중…`, 60000);
+  let ok = 0, first = null; const errors = [];
+  for (const f of files) {
+    try {
+      const html = await convertFile(f);
+      const doc = addDoc(f.name.replace(/\.[^.]+$/, ''), html, false);
+      first = first || doc; ok++;
+    } catch (e) { errors.push(`${f.name}: ${e.message || e}`); }
+  }
+  if (first) setActive(first.id); else render();
+  persist();
+  toast(errors.length ? `${ok}개 불러옴 · 실패 ${errors.length}개 — ${errors[0]}` : `${ok}개 문서를 불러왔습니다`, errors.length ? 6000 : 2600);
+}
+function setActive(id) {
+  syncFromEditor();
+  state.activeId = id;
+  render();
+  $('#scroller').scrollTop = 0;
+}
+function syncFromEditor() {
+  const d = activeDoc();
+  if (d) d.html = editor.innerHTML;
+}
+function plainLength(html) {
+  const t = document.createElement('template'); t.innerHTML = html;
+  return t.content.textContent.replace(/\s+/g, '').length;
+}
+
+function render() {
+  if (!activeDoc()) state.activeId = state.docs[0]?.id ?? null;
+  const d = activeDoc();
+  $('#empty').hidden = !!d;
+  editor.innerHTML = d ? d.html : '';
+  docTitle.value = d ? d.name : '';
+  renderList();
+  updateStats();
+}
+function renderList() {
+  docList.innerHTML = '';
+  for (const d of state.docs) {
+    const li = document.createElement('li');
+    li.draggable = true; li.dataset.id = d.id;
+    if (d.id === state.activeId) li.classList.add('active');
+    li.innerHTML = `<span class="grip" title="끌어서 순서 변경">⋮⋮</span>
+      <input type="checkbox" title="통합에 포함" ${d.checked ? 'checked' : ''}>
+      <span class="name"></span><span class="meta"></span>
+      <button class="del" title="목록에서 삭제">×</button>`;
+    li.querySelector('.name').textContent = d.name || '제목 없음';
+    li.querySelector('.name').title = d.name;
+    li.querySelector('.meta').textContent = plainLength(d.html).toLocaleString() + '자';
+    docList.appendChild(li);
+  }
+  const checked = state.docs.filter(d => d.checked).length;
+  $('#listTitle').textContent = `문서 목록 (${checked}/${state.docs.length} 선택)`;
+  $('#btnToggleAll').textContent = checked === state.docs.length && checked ? '전체 해제' : '전체 선택';
+  $('#btnMerge').disabled = checked < 2;
+  $('#btnMerge').title = checked < 2 ? '문서를 2개 이상 체크하세요' : '';
+}
+function updateStats() {
+  const text = activeDoc() ? editor.innerText.replace(/\u00a0/g, ' ') : '';
+  const chars = text.replace(/\n/g, '');
+  $('#statChars').textContent = '글자 ' + [...chars].length.toLocaleString();
+  $('#statNoSpace').textContent = '공백 제외 ' + [...chars.replace(/\s/g, '')].length.toLocaleString();
+  $('#statWords').textContent = '단어 ' + (text.trim() ? text.trim().split(/\s+/).length : 0).toLocaleString();
+}
+
+docList.addEventListener('click', e => {
+  const li = e.target.closest('li'); if (!li) return;
+  const d = state.docs.find(x => x.id === li.dataset.id);
+  if (e.target.matches('input[type=checkbox]')) { d.checked = e.target.checked; renderList(); persist(); return; }
+  if (e.target.matches('.del')) {
+    if (!confirm(`"${d.name}" 문서를 목록에서 삭제할까요?`)) return;
+    if (d.id !== state.activeId) syncFromEditor();
+    state.docs = state.docs.filter(x => x !== d);
+    render(); persist(); return;
+  }
+  if (d.id !== state.activeId) setActive(d.id);
+});
+$('#btnToggleAll').onclick = () => {
+  const all = state.docs.every(d => d.checked);
+  state.docs.forEach(d => d.checked = !all);
+  renderList(); persist();
+};
+
+/* 끌어서 순서 바꾸기 */
+let dragId = null;
+const clearDropMarks = () => docList.querySelectorAll('.drop-before,.drop-after').forEach(n => n.classList.remove('drop-before', 'drop-after'));
+docList.addEventListener('dragstart', e => {
+  const li = e.target.closest('li'); if (!li) return;
+  dragId = li.dataset.id; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', dragId);
+});
+docList.addEventListener('dragover', e => {
+  if (!dragId) return;
+  const li = e.target.closest('li'); if (!li) return;
+  e.preventDefault(); clearDropMarks();
+  const r = li.getBoundingClientRect();
+  li.classList.add(e.clientY < r.top + r.height / 2 ? 'drop-before' : 'drop-after');
+});
+docList.addEventListener('drop', e => {
+  if (!dragId) return;
+  const li = e.target.closest('li'); if (!li) return;
+  e.preventDefault(); e.stopPropagation();
+  const before = li.classList.contains('drop-before');
+  const moving = state.docs.find(d => d.id === dragId);
+  if (moving && li.dataset.id !== dragId) {
+    state.docs = state.docs.filter(d => d !== moving);
+    const idx = state.docs.findIndex(d => d.id === li.dataset.id);
+    state.docs.splice(before ? idx : idx + 1, 0, moving);
+    persist();
+  }
+  dragId = null; renderList();
+});
+docList.addEventListener('dragend', () => { dragId = null; clearDropMarks(); });
+
+/* 파일 끌어다 놓기 */
+const hasFiles = e => [...(e.dataTransfer?.types || [])].includes('Files');
+let dragDepth = 0;
+window.addEventListener('dragenter', e => { if (hasFiles(e)) { dragDepth++; document.body.classList.add('dragging'); } });
+window.addEventListener('dragleave', e => { if (hasFiles(e) && --dragDepth <= 0) { dragDepth = 0; document.body.classList.remove('dragging'); } });
+window.addEventListener('dragover', e => { if (hasFiles(e)) e.preventDefault(); });
+window.addEventListener('drop', e => {
+  if (!hasFiles(e)) return;
+  e.preventDefault(); dragDepth = 0; document.body.classList.remove('dragging');
+  importFiles(e.dataTransfer.files);
+});
+
+/* ---------- 상단 버튼 ---------- */
+const newDoc = () => { syncFromEditor(); addDoc('새 문서', ''); render(); persist(); editor.focus(); };
+$('#btnNew').onclick = $('#emptyNew').onclick = newDoc;
+$('#btnImport').onclick = $('#emptyImport').onclick = () => $('#fileInput').click();
+$('#fileInput').onchange = e => { importFiles(e.target.files); e.target.value = ''; };
+docTitle.addEventListener('input', () => {
+  const d = activeDoc(); if (!d) return;
+  d.name = docTitle.value; renderList(); persist();
+});
+
+/* ---------- 통합 ---------- */
+const mergeDlg = $('#mergeDlg');
+$('#btnMerge').onclick = () => {
+  const picked = state.docs.filter(d => d.checked);
+  if (picked.length < 2) return toast('통합할 문서를 2개 이상 체크하세요');
+  $('#mergeOrder').innerHTML = picked.map(d => `<li>${esc(d.name || '제목 없음')}</li>`).join('');
+  mergeDlg.returnValue = ''; mergeDlg.showModal();
+};
+mergeDlg.addEventListener('close', () => {
+  if (mergeDlg.returnValue !== 'ok') return;
+  syncFromEditor();
+  const picked = state.docs.filter(d => d.checked);
+  const sepKind = mergeDlg.querySelector('input[name=sep]:checked').value;
+  const sep = { none: '', hr: '<hr>', page: '<hr class="page-break">' }[sepKind];
+  const withTitles = $('#mergeTitles').checked;
+  const html = picked.map(d => (withTitles ? `<h1>${esc(d.name || '제목 없음')}</h1>` : '') + d.html).join(sep);
+  if ($('#mergeRemove').checked) state.docs = state.docs.filter(d => !d.checked);
+  else picked.forEach(d => d.checked = false);
+  const merged = addDoc('통합 문서', html);
+  merged.checked = false;
+  state.docs = [merged, ...state.docs.filter(d => d !== merged)];
+  render(); persist(); $('#scroller').scrollTop = 0;
+  toast(`${picked.length}개 문서를 하나로 통합했습니다`);
+});
+
+/* ---------- 편집 도구 ---------- */
+let savedRange = null;
+document.addEventListener('selectionchange', () => {
+  const s = getSelection();
+  if (s.rangeCount && editor.contains(s.anchorNode)) savedRange = s.getRangeAt(0).cloneRange();
+});
+function restoreSelection() {
+  editor.focus();
+  if (savedRange && editor.contains(savedRange.startContainer)) {
+    const s = getSelection(); s.removeAllRanges(); s.addRange(savedRange);
+  }
+}
+function exec(cmd, val = null) {
+  restoreSelection();
+  document.execCommand('styleWithCSS', false, true);
+  document.execCommand(cmd, false, val);
+  onEdit();
+}
+function insertHtml(html) { exec('insertHTML', html); }
+function onEdit() { syncFromEditor(); updateStats(); persist(); refreshMeta(); }
+let metaTimer;
+function refreshMeta() { clearTimeout(metaTimer); metaTimer = setTimeout(renderList, 600); }
+
+editor.addEventListener('input', onEdit);
+$('#toolbar').addEventListener('mousedown', e => { if (e.target.closest('button')) e.preventDefault(); });
+$('#toolbar').addEventListener('click', e => {
+  const b = e.target.closest('button[data-cmd]');
+  if (b) exec(b.dataset.cmd);
+});
+$('#selBlock').onchange = e => exec('formatBlock', '<' + e.target.value + '>');
+$('#selSize').onchange = e => { if (e.target.value) exec('fontSize', e.target.value); e.target.value = ''; };
+$('#colText').oninput = e => exec('foreColor', e.target.value);
+$('#colBack').oninput = e => exec('hiliteColor', e.target.value);
+$('#btnLink').onclick = () => {
+  const url = prompt('링크 주소를 입력하세요', 'https://');
+  if (!url || /^\s*(javascript|vbscript|data):/i.test(url)) return;
+  if (savedRange && !savedRange.collapsed) exec('createLink', url);
+  else insertHtml(`<a href="${esc(url)}">${esc(url)}</a>`);
+};
+$('#btnImage').onclick = () => $('#imgInput').click();
+$('#imgInput').onchange = e => {
+  const f = e.target.files[0]; e.target.value = '';
+  if (!f) return;
+  const r = new FileReader();
+  r.onload = () => insertHtml(`<img src="${r.result}" alt="${esc(f.name)}">`);
+  r.readAsDataURL(f);
+};
+$('#btnTable').onclick = () => {
+  const m = (prompt('표 크기를 입력하세요 (행x열)', '3x3') || '').match(/(\d+)\s*[x×*,]\s*(\d+)/i);
+  if (!m) return;
+  const rows = Math.min(+m[1], 50), cols = Math.min(+m[2], 20);
+  if (!rows || !cols) return;
+  const row = tag => '<tr>' + `<${tag}><br></${tag}>`.repeat(cols) + '</tr>';
+  insertHtml('<table><tbody>' + row('th') + row('td').repeat(Math.max(rows - 1, 0)) + '</tbody></table><p><br></p>');
+};
+$('#btnHr').onclick = () => insertHtml('<hr><p><br></p>');
+$('#btnBreak').onclick = () => insertHtml('<hr class="page-break"><p><br></p>');
+
+/* 붙여넣기: 외부 서식에 섞인 위험 요소 제거 */
+editor.addEventListener('paste', e => {
+  const html = e.clipboardData?.getData('text/html');
+  if (!html) return;
+  e.preventDefault();
+  document.execCommand('insertHTML', false, sanitize(html));
+  onEdit();
+});
+
+/* ---------- 찾기 / 바꾸기 ---------- */
+const findBar = $('#findBar'), findInput = $('#findInput'), replInput = $('#replInput');
+function openFind() {
+  const sel = String(getSelection());
+  findBar.hidden = false;
+  if (sel && !sel.includes('\n')) findInput.value = sel;
+  findInput.focus(); findInput.select();
+}
+function collectText() {
+  const w = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT);
+  const nodes = [], starts = []; let full = '', n;
+  while ((n = w.nextNode())) { nodes.push(n); starts.push(full.length); full += n.data; }
+  return { nodes, starts, full };
+}
+const norm = s => $('#findCase').checked ? s : s.toLowerCase();
+function findNext() {
+  const q = findInput.value;
+  if (!q) return false;
+  const { nodes, starts, full } = collectText();
+  let from = 0;
+  if (savedRange && editor.contains(savedRange.endContainer)) {
+    const i = nodes.indexOf(savedRange.endContainer);
+    if (i >= 0) from = starts[i] + savedRange.endOffset;
+  }
+  const hay = norm(full), needle = norm(q);
+  let idx = hay.indexOf(needle, from);
+  if (idx < 0) idx = hay.indexOf(needle);
+  if (idx < 0) { $('#findInfo').textContent = '찾는 내용이 없습니다'; return false; }
+  const total = hay.split(needle).length - 1;
+  $('#findInfo').textContent = `${total}개 찾음`;
+  const locate = (pos, isEnd) => {
+    let i = starts.length - 1;
+    while (i > 0 && (isEnd ? starts[i] >= pos : starts[i] > pos)) i--;
+    return [nodes[i], pos - starts[i]];
+  };
+  const r = document.createRange();
+  r.setStart(...locate(idx, false)); r.setEnd(...locate(idx + q.length, true));
+  const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+  savedRange = r.cloneRange();
+  const box = r.getBoundingClientRect(), sc = $('#scroller'), sb = sc.getBoundingClientRect();
+  if (box.top < sb.top + 40 || box.bottom > sb.bottom - 40) sc.scrollTop += box.top - sb.top - sb.height / 2;
+  return true;
+}
+function replaceOne() {
+  const q = findInput.value; if (!q) return;
+  const cur = savedRange ? String(savedRange) : '';
+  if (cur && norm(cur) === norm(q)) {
+    restoreSelection();
+    document.execCommand('insertText', false, replInput.value);
+    onEdit();
+  }
+  findNext();
+}
+function replaceAll() {
+  const q = findInput.value; if (!q) return;
+  const re = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), $('#findCase').checked ? 'g' : 'gi');
+  const repl = replInput.value; let count = 0;
+  for (const n of collectText().nodes) {
+    const next = n.data.replace(re, () => { count++; return repl; });
+    if (next !== n.data) n.data = next;
+  }
+  savedRange = null;
+  if (count) onEdit();
+  $('#findInfo').textContent = count ? `${count}개 바꿈` : '찾는 내용이 없습니다';
+}
+$('#btnFind').onclick = openFind;
+$('#findNext').onclick = findNext;
+$('#replOne').onclick = replaceOne;
+$('#replAll').onclick = replaceAll;
+$('#findClose').onclick = () => { findBar.hidden = true; };
+findInput.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); findNext(); } });
+replInput.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); replaceOne(); } });
+document.addEventListener('keydown', e => {
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'f' && activeDoc()) { e.preventDefault(); openFind(); }
+  if (e.key === 'Escape') { findBar.hidden = true; $('#exportMenu').hidden = true; }
+});
+
+/* ---------- 내보내기 ---------- */
+const EXPORT_CSS = `body{font-family:"Malgun Gothic","Apple SD Gothic Neo",sans-serif;font-size:11pt;line-height:1.7;color:#111}
+h1{font-size:20pt}h2{font-size:16pt}h3{font-size:13pt}table{border-collapse:collapse;width:100%}
+td,th{border:1px solid #999;padding:4pt 7pt;vertical-align:top}th{background:#eee}img{max-width:100%}
+blockquote{border-left:3px solid #ccc;margin-left:0;padding-left:12pt;color:#555}pre{background:#f2f2f2;padding:8pt;white-space:pre-wrap}`;
+function download(name, content, type) {
+  const url = URL.createObjectURL(new Blob(['\ufeff', content], { type }));
+  const a = Object.assign(document.createElement('a'), { href: url, download: name });
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+async function exportDoc(kind) {
+  const d = activeDoc();
+  if (!d) return toast('내보낼 문서가 없습니다');
+  syncFromEditor();
+  const base = (d.name || '문서').replace(/[\\/:*?"<>|]/g, '_');
+  const title = esc(d.name || '문서');
+  try {
+    if (kind === 'pdf') { document.title = base; window.print(); document.title = '문서 통합 편집기'; return; }
+    if (kind === 'txt') return download(base + '.txt', editor.innerText, 'text/plain;charset=utf-8');
+    if (kind === 'html') {
+      const body = d.html.replace(/<hr class="page-break">/g, '<hr style="page-break-after:always;border:0">');
+      return download(base + '.html', `<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><title>${title}</title><style>${EXPORT_CSS}body{max-width:800px;margin:40px auto;padding:0 20px}</style></head><body>${body}</body></html>`, 'text/html;charset=utf-8');
+    }
+    if (kind === 'doc') {
+      const body = d.html.replace(/<hr class="page-break">/g, '<br clear="all" style="page-break-before:always">');
+      const mso = '<!' + '--[if gte mso 9]><xml><w:WordDocument><w:View>Print</w:View><w:Zoom>100</w:Zoom></w:WordDocument></xml><![endif]--' + '>';
+      return download(base + '.doc', `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40"><head><meta charset="utf-8"><title>${title}</title>${mso}<style>@page{size:A4;margin:25mm 20mm}${EXPORT_CSS}</style></head><body>${body}</body></html>`, 'application/msword');
+    }
+    if (kind === 'md') {
+      await loadScript(CDN.turndown);
+      const td = new window.TurndownService({ headingStyle: 'atx', bulletListMarker: '-', codeBlockStyle: 'fenced', hr: '---' });
+      td.keep(['table']);
+      return download(base + '.md', td.turndown(d.html), 'text/markdown;charset=utf-8');
+    }
+  } catch (e) { toast('내보내기 실패: ' + (e.message || e), 5000); }
+}
+$('#btnExport').onclick = e => { e.stopPropagation(); $('#exportMenu').hidden = !$('#exportMenu').hidden; };
+$('#exportMenu').onclick = e => {
+  const b = e.target.closest('button[data-export]'); if (!b) return;
+  $('#exportMenu').hidden = true; exportDoc(b.dataset.export);
+};
+document.addEventListener('click', e => { if (!e.target.closest('.menu-wrap')) $('#exportMenu').hidden = true; });
+
+/* ---------- 시작 ---------- */
+(async () => {
+  try {
+    const saved = await DB.get('state');
+    if (saved && Array.isArray(saved.docs)) state = saved;
+  } catch (e) { $('#statSave').textContent = '자동 저장을 사용할 수 없는 환경입니다'; }
+  render();
+})();
+window.addEventListener('beforeunload', () => { syncFromEditor(); DB.set('state', state).catch(() => {}); });
+</script>
+</body>
+</html>
